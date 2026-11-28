@@ -114,7 +114,7 @@ def cam_find_map(frame, H):
 
             cell = binary[y1:y2, x1:x2]
 
-            # Black = 1, White = 0
+            # Black = 0, White = 1
             M[i, j] = int(np.mean(cell > 0) > 0.5)
 
     return M, board
@@ -259,7 +259,7 @@ def main_loop():
             # Correct the image using current camera position
             M, board = cam_find_map(frame, H)
 
-            # Build a stable reference matrix once
+            '''# Build a stable reference matrix once
             if M_final is None:
 
                 history.append(M.copy())
@@ -275,10 +275,6 @@ def main_loop():
                     print("Labyrinth matrix:")
                     print(M_final)
 
-            # Display corrected image
-            # path = [[7.5,7.5],[22.5,7.5],[22.5,22.5]]
-            # Affichage.draw_path_on_image(board, path, (10,10), 100) 
-            cv2.imshow("Corrected labyrinth", board)
 
             if M_final is not None:
 
@@ -291,7 +287,7 @@ def main_loop():
                     interpolation=cv2.INTER_NEAREST
                 )
 
-                cv2.imshow("Occupancy matrix", display)
+                cv2.imshow("Occupancy matrix", display)'''
 
         else:
             history.clear()
@@ -345,13 +341,18 @@ def main_loop():
 
                 cv2.putText(frame, f"Theta: {theta:.1f} deg", (20, 90),
                             cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 255, 0), 2)
+                
+                # Display corrected image
+                path = [[75,75],[225,75],[225,225]]
+                Affichage.draw_path_on_image(board, path, (x,y), theta, 10, 10, M_final) 
+                cv2.imshow("Corrected labyrinth", board)
 
             else:
                 cv2.putText(frame, "Thymio not detected", (20, 30),
                             cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 0, 255), 2)
+            
 
         cv2.imshow("Camera", frame)
-
 
         # Press q to quit
         if cv2.waitKey(1) & 0xFF == ord("q"):
