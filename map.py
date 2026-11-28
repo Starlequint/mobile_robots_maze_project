@@ -216,7 +216,7 @@ def predict_position(pos, theta, d_left, d_right,
 
     return pos_new, theta_new
 
-def position_from_encoders(pos, theta, dt):
+def position_from_encoders(pos, theta, dt, node):
 
     speed_left = node.v.motor.left.speed
     speed_right = node.v.motor.right.speed
