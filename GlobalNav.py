@@ -92,7 +92,7 @@ class global_nav :
                 y_new = y_actu + dy	
                 if not (0 <= x_new < rows and 0 <= y_new < columns):
                     continue
-                if self.map[x_new][y_new] == 0:
+                if self.map[x_new][y_new] == 1:
                     continue
 
                 if x_new == self.goal_pos[0] and y_new == self.goal_pos[1] :
