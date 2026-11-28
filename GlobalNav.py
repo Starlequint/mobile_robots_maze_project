@@ -25,13 +25,11 @@ class global_nav :
         self.thymio_pos_m = thymio_pos_m
         self.thymio_pos = self.Thymio_pos_on_matrix(thymio_pos_m) #position of thymio in the matrix
         self.goal_pos = self.Thymio_pos_on_matrix(goal_pos)
-        print("goal", self.goal_pos)
         self.directions = [(1, 0), (-1, 0), (0, 1), (0, -1)]
 
     def Thymio_pos_on_matrix(self, thymio_pos):
         row = int(thymio_pos[1] / SQUARE_SIZE)
         col = int(thymio_pos[0] / SQUARE_SIZE)
-        print (row, col)
         return (row, col)
 
 
@@ -40,7 +38,6 @@ class global_nav :
         (75 + x * 150, 75 + y * 150)
         for x, y in path
         ]
-        #print(path[0])
         return scaled_path
 
 
@@ -58,13 +55,10 @@ class global_nav :
         path.reverse()
 
         path = self.path_taille_relle(path)
-        print("yes", path)
         return path
 
 
     def find_path(self):
-        print("ak")
-        print(self.map)
         columns = len(self.map[0])
         rows = len(self.map)
         visited_cells = np.zeros((rows, columns), dtype=bool)

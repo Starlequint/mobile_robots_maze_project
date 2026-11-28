@@ -199,6 +199,10 @@ def position_from_ir_sensors(
             [1, 1, 1, 1]
         ], resolution=0.02, node=None
 ):
+    print("Cam:", pos_cam, theta_cam)
+    print("Enc:", pos_enc, theta_enc)
+    print("Resolution:", resolution)
+    print("Node:", node)
     # Select reference pose.
     if valid_pose(pos_cam, theta_cam):
         pos_ref, theta_ref = pos_cam, theta_cam
@@ -221,11 +225,14 @@ def position_from_ir_sensors(
 
     try:
         raw = np.asarray(node["prox.horizontal"], dtype=float)
+        print("Raw IR:", raw)
+        print("Raw IR shape:", raw.shape)
 
         if raw.ndim != 1 or not np.all(np.isfinite(raw[SENSOR_IDS])):
             return None, None, None
 
-    except (KeyError, IndexError, TypeError, ValueError):
+    except (KeyError, IndexError, TypeError, ValueError) as e:
+        print("IR reading error:", repr(e))
         return None, None, None
 
     obstacles_ir = []
