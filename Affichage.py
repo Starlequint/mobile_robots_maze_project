@@ -10,7 +10,7 @@ COLOR_GREEN = (0, 255, 0)
 COLOR_GRAY = (30, 30, 30)
 COLOR_RED = (0, 0, 255)
 COLOR_BLUE = (255, 0, 0)
-TRANSPARENCY = 0.5
+TRANSPARENCY = 0.65
 DOT_RADIUS = 8
 LINE_THICKNESS = 2
 ARROW_LENGTH = 80
@@ -23,7 +23,7 @@ def draw_path_on_image(image, path, thymio_pos, orientation, rond_incertitude, t
     height, width = image.shape[:2]
     taille_case = 150
     overlay = image.copy()
-    
+    orientation = -math.radians(orientation)  # Convert orientation to radians
     scalingx = width /(NOMBRE_CASES_X*taille_case) 
     scalingy = height /(NOMBRE_CASES_Y*taille_case)
     thymio_pos = (int(thymio_pos[0] * scalingx*CONVERSION_TO_M), int(thymio_pos[1] * scalingy*CONVERSION_TO_M))  # Ensure thymio_pos is in integer pixel coordinates
