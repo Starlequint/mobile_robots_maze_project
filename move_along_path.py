@@ -19,7 +19,7 @@ Kp_lateral = 300
 MAX_CORRECTION = 30
 
 DT = 0.05
-WAYPOINT_TOLERANCE = 0.010
+WAYPOINT_TOLERANCE = 0.020
 ANGLE_TOLERANCE = 0.5
 MAX_FORWARD_ERROR = 0.35
 
@@ -127,10 +127,10 @@ async def move_along_path(
             break
 
         if waypoint_index == len(path) - 1:
-            if progress >= length:
-                await node.set_variables(motors())
-                raise RuntimeError("Final waypoint exceeded")
-            break
+            # if progress >= length:
+            #     await node.set_variables(motors())
+            #     raise RuntimeError("Final waypoint exceeded")
+            # break
 
         next_segment = path[waypoint_index + 1] - target
         next_length = np.linalg.norm(next_segment)
@@ -158,8 +158,7 @@ async def move_along_path(
             return await brake("BRAKE")
 
         if progress >= length:
-            await node.set_variables(motors())
-            raise RuntimeError("Turning waypoint exceeded")
+            break
 
         break
 
