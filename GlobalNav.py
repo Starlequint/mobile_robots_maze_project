@@ -20,18 +20,17 @@ class cells :
 
 class global_nav :
 
-    def Thymio_pos_on_matrix(self, thymio_pos):
-        row = int(thymio_pos[1] / SQUARE_SIZE)
-        col = int(thymio_pos[0] / SQUARE_SIZE)
-        print (row, col)
-        return (row, col)
-
     def __init__(self, map, thymio_pos_m, goal_pos):
         self.map = map #map of obstacles, binary
         self.thymio_pos_m = thymio_pos_m
         self.thymio_pos = self.Thymio_pos_on_matrix(thymio_pos_m) #position of thymio in the matrix
-        self.goal_pos = goal_pos
+        self.goal_pos = self.Thymio_pos_on_matrix(goal_pos)
         self.directions = [(1, 0), (-1, 0), (0, 1), (0, -1)]
+
+    def Thymio_pos_on_matrix(self, thymio_pos):
+        row = int(thymio_pos[1] / SQUARE_SIZE)
+        col = int(thymio_pos[0] / SQUARE_SIZE)
+        return (row, col)
 
 
     def path_taille_relle(self, path):
@@ -39,7 +38,6 @@ class global_nav :
         (75 + x * 150, 75 + y * 150)
         for x, y in path
         ]
-        #print(path[0])
         return scaled_path
 
 
@@ -57,7 +55,6 @@ class global_nav :
         path.reverse()
 
         path = self.path_taille_relle(path)
-
         return path
 
 
@@ -92,7 +89,7 @@ class global_nav :
                 y_new = y_actu + dy	
                 if not (0 <= x_new < rows and 0 <= y_new < columns):
                     continue
-                if self.map[x_new][y_new] == 0:
+                if self.map[x_new][y_new] == 1:
                     continue
 
                 if x_new == self.goal_pos[0] and y_new == self.goal_pos[1] :
