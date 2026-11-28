@@ -20,7 +20,7 @@ MAX_CORRECTION = 30
 
 DT = 0.05
 WAYPOINT_TOLERANCE = 0.010
-ANGLE_TOLERANCE = 0.020
+ANGLE_TOLERANCE = 0.050
 MAX_FORWARD_ERROR = 0.35
 
 
@@ -164,13 +164,13 @@ async def move_along_path(
         break
 
     # Angular and lateral errors.
-    target_theta = np.arctan2(direction[1], direction[0])
+    target_theta = np.arctan2(-direction[1], direction[0])
 
     angle_error = normalize_angle(
         target_theta - current_theta
     )
 
-    lateral_error = (
+    lateral_error = -(
         direction[0] * (pos[1] - start[1])
         - direction[1] * (pos[0] - start[0])
     )
