@@ -1,5 +1,5 @@
 
-from position_from_ir_sensors import (
+from position_from_IR_sensors import (
     DISTANCE_TOLERANCE,
     MAP_TOLERANCE
 )
