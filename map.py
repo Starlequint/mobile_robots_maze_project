@@ -114,7 +114,7 @@ def cam_find_map(frame, H):
 
             cell = binary[y1:y2, x1:x2]
 
-            # Black = 0, White = 1
+            # Black = 1 (obstacle), White = 0 (free)
             M[i, j] = int(np.mean(cell > 0) > 0.5)
 
     return M, board
@@ -127,12 +127,12 @@ def cam_find_ends(frame, H):
     arrival_pts = None
 
     if H is None:
-        return pose, pts_thymio, arrival
+        return pose, pts_thymio, arrival, arrival_pts
 
     corners, ids, _ = detector.detectMarkers(frame)
 
     if ids is None:
-        return pose, pts_thymio, arrival
+        return pose, pts_thymio, arrival, arrival_pts
 
     for marker_id, corner in zip(ids.flatten(), corners):
 
@@ -178,63 +178,10 @@ def cam_find_ends(frame, H):
         
     return pose, pts_thymio, arrival, arrival_pts 
 
-def predict_position(pos, theta, d_left, d_right,
-                     wheel_base=95, cell_size=15):
+# NOTE: the old predict_position()/position_from_encoders() were removed:
+# they mixed metres, grid cells, mm and degrees. The notebook now feeds the
+# wheel speeds to the Kalman filter as a velocity measurement (SI units).
 
-    """
-    x, y: Previous position in grid cells
-    theta: Previous orientation in degrees
-    d_left, d_right: Wheel displacements in mm
-    wheel_base: Distance between wheels in mm
-    cell_size: Size of a maze cell in mm
-
-    Returns: x_new, y_new, theta_new
-    """
-    x, y = pos
-    # Convert angle to radians
-    theta = np.radians(theta)
-
-    # Distance traveled by the robot center
-    d = (d_left + d_right) / 2
-
-    # Change in orientation
-    d_theta = (d_right - d_left) / wheel_base
-
-    # Orientation halfway through the movement
-    theta_mid = theta + d_theta / 2
-
-    # Convert displacement into grid cells
-    d_cells = d / cell_size
-
-    # Predict position
-    x_new = x + d_cells * np.cos(theta_mid)
-    y_new = y - d_cells * np.sin(theta_mid)
-
-    # Predict orientation
-    theta_new = np.degrees(theta + d_theta) % 360
-    pos_new = (x_new, y_new)
-
-    return pos_new, theta_new
-
-def position_from_encoders(pos, theta, dt, node):
-
-    speed_left = node.v.motor.left.speed
-    speed_right = node.v.motor.right.speed
-
-    # Convert Thymio speed units to m/s
-    speed_factor = 0.0004
-
-    v_left = speed_left * speed_factor
-    v_right = speed_right * speed_factor
-
-    # Wheel displacement in mm
-    d_left = v_left * dt
-    d_right = v_right * dt
-
-    return predict_position(
-        pos, theta,
-        d_left, d_right
-    )
 # ==========================================
 # VIDEO PROCESSING
 # ==========================================
