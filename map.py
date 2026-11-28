@@ -239,7 +239,7 @@ def position_from_encoders(pos, theta, dt):
 # VIDEO PROCESSING
 # ==========================================
 
-def main_loop():
+'''def main_loop():
     cap = cv2.VideoCapture(0)
     history = deque(maxlen=N_STABLE)
     M_final = None
@@ -259,7 +259,7 @@ def main_loop():
             # Correct the image using current camera position
             M, board = cam_find_map(frame, H)
 
-            '''# Build a stable reference matrix once
+            # Build a stable reference matrix once
             if M_final is None:
 
                 history.append(M.copy())
@@ -287,7 +287,7 @@ def main_loop():
                     interpolation=cv2.INTER_NEAREST
                 )
 
-                cv2.imshow("Occupancy matrix", display)'''
+                cv2.imshow("Occupancy matrix", display)
 
         else:
             history.clear()
@@ -367,4 +367,143 @@ def main_loop():
     else:
         print("No complete calibration obtained.")
 
-main_loop()
+main_loop()'''
+
+def main_loop():
+
+    cap = cv2.VideoCapture(0)
+
+    if not cap.isOpened():
+        print("Camera not found")
+        return None
+
+    history = deque(maxlen=N_STABLE)
+    M_final = None
+
+    path = [[75, 75], [225, 75], [225, 225]]
+
+    try:
+        while True:
+
+            ret, frame = cap.read()
+
+            if not ret:
+                break
+
+            # Default display: original camera image
+            display = frame.copy()
+
+            # Detect board on a copy to avoid modifying frame
+            H = detect_board(frame.copy())
+
+            if H is not None:
+
+                # Get corrected board and occupancy matrix
+                M, board = cam_find_map(frame, H)
+
+                # Build stable occupancy matrix
+                if M_final is None:
+
+                    history.append(M.copy())
+
+                    if len(history) == N_STABLE:
+
+                        M_final = (
+                            np.sum(np.stack(history), axis=0)
+                            > N_STABLE // 2
+                        ).astype(np.uint8)
+
+                        print("Labyrinth matrix:")
+                        print(M_final)
+
+                # Use current matrix until stabilization is complete
+                M_display = M_final if M_final is not None else M
+
+                # Detect Thymio and arrival
+                pose, pts, arrival, arrival_pts = cam_find_ends(
+                    frame, H
+                )
+
+                # Main display becomes the corrected labyrinth
+                display = board.copy()
+
+                if pose is not None:
+
+                    x, y, theta = pose
+
+                    # Convert Thymio position from meters to board pixels
+                    x_px = x / CELL_SIZE_M * CELL_PX
+                    y_px = y / CELL_SIZE_M * CELL_PX
+
+                    # Draw path and robot on corrected image
+                    result = Affichage.draw_path_on_image(
+                        display,
+                        path,
+                        (x_px, y_px),
+                        theta,
+                        10,
+                        10,
+                        M_display
+                    )
+
+                    # Support functions that return the modified image
+                    if isinstance(result, np.ndarray):
+                        display = result
+
+                else:
+                    # Draw path even if Thymio is not detected
+                    cv2.polylines(
+                        display,
+                        [np.array(path, dtype=np.int32)],
+                        isClosed=False,
+                        color=(0, 0, 255),
+                        thickness=2
+                    )
+
+                # Draw arrival marker in green on corrected image
+                if arrival_pts is not None:
+
+                    arrival_board = cv2.perspectiveTransform(
+                        arrival_pts.astype(np.float32).reshape(1, 4, 2),
+                        H
+                    )[0].astype(np.int32)
+
+                    cv2.polylines(
+                        display,
+                        [arrival_board],
+                        isClosed=True,
+                        color=(0, 255, 0),
+                        thickness=2
+                    )
+
+            else:
+
+                # Keep the stable map, but reset incomplete calibration
+                if M_final is None:
+                    history.clear()
+
+                cv2.putText(
+                    display,
+                    "Four ArUco markers required",
+                    (20, 40),
+                    cv2.FONT_HERSHEY_SIMPLEX,
+                    0.7,
+                    (0, 0, 255),
+                    2
+                )
+
+            # Only one window, automatically switching its content
+            cv2.imshow("Navigation", display)
+
+            if cv2.waitKey(1) & 0xFF == ord("q"):
+                break
+
+    finally:
+        cap.release()
+        cv2.destroyAllWindows()
+
+    return M_final
+
+
+if __name__ == "__main__":
+    M_final = main_loop()
