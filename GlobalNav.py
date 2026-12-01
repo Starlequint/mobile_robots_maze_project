@@ -27,9 +27,8 @@ class global_nav :
         self.goal_pos = goal_pos
         self.goal_pos = self.Thymio_pos_on_matrix(goal_pos)
         self.directions = [
-            (1, 0), (-1, 0), (0, 1), (0, -1),
-            (1, 1), (1, -1), (-1, 1), (-1, -1)
-        ]
+            (1, 0), (-1, 0), (0, 1), (0, -1)]
+            #(1, 1), (1, -1), (-1, 1), (-1, -1)
 
     def Thymio_pos_on_matrix(self, thymio_pos):
         row = int(thymio_pos[1] / SQUARE_SIZE)

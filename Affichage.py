@@ -26,7 +26,8 @@ def draw_path_on_image(image, path, thymio_pos, orientation, filter_matrix, map)
     height, width = image.shape[:2]
     taille_case = 150
     overlay = image.copy()
-    orientation = -math.radians(orientation)  # Convert orientation to radians
+    #orientation = -math.radians(orientation)  # Convert orientation to radians
+    orientation = -orientation
     scalingx = width /(NOMBRE_CASES_X*taille_case) 
     scalingy = height /(NOMBRE_CASES_Y*taille_case)
     thymio_pos = (int(thymio_pos[0] * scalingx*CONVERSION_TO_M), int(thymio_pos[1] * scalingy*CONVERSION_TO_M))  # Ensure thymio_pos is in integer pixel coordinates
@@ -34,12 +35,15 @@ def draw_path_on_image(image, path, thymio_pos, orientation, filter_matrix, map)
     # Convert all path points to integer pixel coordinates first
     pixel_path = []
     for point in path:
-        px = int((point[0] * scalingx))
-        py = int((point[1] * scalingy))
+        px = int((point[0] * scalingx*CONVERSION_TO_M))
+        py = int((point[1] * scalingy*CONVERSION_TO_M))
         pixel_path.append((px, py))
 
 
     #Draw obstacles and arrival point -------------------------------------------------------------------
+
+    cell_w = width / NOMBRE_CASES_X
+    cell_h = height / NOMBRE_CASES_Y
 
     for y in range(len(map)):
         for x in range(len(map[0])):
@@ -48,8 +52,8 @@ def draw_path_on_image(image, path, thymio_pos, orientation, filter_matrix, map)
                 bottom_right = (int((x + 1) * width/NOMBRE_CASES_X), int((y + 1) * height/NOMBRE_CASES_Y))
                 cv2.rectangle(image, top_left, bottom_right, COLOR_GRAY, -1)
 
-    top_left_arrive = (int((path[-1][0]*scalingx)-width/8+15), int((path[-1][1]* scalingy)-height/8+10))
-    bottom_right_arrive = (int((path[-1][0]* scalingx + width/8)-10), int((path[-1][1] * scalingy + height/8))-15)
+    top_left_arrive = (int(pixel_path[-1][0] - cell_w / 2 + 10), int(pixel_path[-1][1] - cell_h / 2 + 10))
+    bottom_right_arrive = (int(pixel_path[-1][0] + cell_w / 2 - 10), int(pixel_path[-1][1] + cell_h / 2 - 10))
     cv2.rectangle(image, top_left_arrive, bottom_right_arrive, COLOR_GREEN, -1)
 
 
