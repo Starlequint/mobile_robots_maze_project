@@ -24,8 +24,12 @@ class global_nav :
         self.map = map #map of obstacles, binary
         self.thymio_pos_m = thymio_pos_m
         self.thymio_pos = self.Thymio_pos_on_matrix(thymio_pos_m) #position of thymio in the matrix
+        self.goal_pos = goal_pos
         self.goal_pos = self.Thymio_pos_on_matrix(goal_pos)
-        self.directions = [(1, 0), (-1, 0), (0, 1), (0, -1)]
+        self.directions = [
+            (1, 0), (-1, 0), (0, 1), (0, -1),
+            (1, 1), (1, -1), (-1, 1), (-1, -1)
+        ]
 
     def Thymio_pos_on_matrix(self, thymio_pos):
         row = int(thymio_pos[1] / SQUARE_SIZE)
@@ -38,6 +42,7 @@ class global_nav :
         (75 + x * 150, 75 + y * 150)
         for x, y in path
         ]
+        print("yes")
         return scaled_path
 
 
@@ -74,7 +79,7 @@ class global_nav :
 
         cell_to_visit = []
         heapq.heappush(cell_to_visit, (0.0, x_start, y_start))
-
+        print(cell_to_visit)
         while cell_to_visit :
 
             _, x_actu, y_actu = heapq.heappop(cell_to_visit)
@@ -89,17 +94,27 @@ class global_nav :
                 y_new = y_actu + dy	
                 if not (0 <= x_new < rows and 0 <= y_new < columns):
                     continue
-                if self.map[x_new][y_new] == 1:
+                if self.map[x_new][y_new] == 0:
                     continue
+                # Prevent corner-cutting on diagonal moves
+                if dx != 0 and dy != 0:
+                    if self.map[x_actu + dx][y_actu] == 0 or self.map[x_actu][y_actu + dy] == 0:
+                        continue
 
+                print("ici")
                 if x_new == self.goal_pos[0] and y_new == self.goal_pos[1] :
                     cell_grid[x_new][y_new].parent_x = x_actu
                     cell_grid[x_new][y_new].parent_y = y_actu
                     path = self.generate_path(cell_grid, x_new, y_new)
                     return path
 
-                g_new = cell_grid[x_actu][y_actu].g + 1.0
-                h_new = abs(x_new - self.goal_pos[0]) + abs(y_new - self.goal_pos[1])
+                step_cost = math.sqrt(2) if (dx != 0 and dy != 0) else 1.0
+                g_new = cell_grid[x_actu][y_actu].g + step_cost
+
+                # Octile distance heuristic (admissible for 8-connected grids)
+                dx_goal = abs(x_new - self.goal_pos[0])
+                dy_goal = abs(y_new - self.goal_pos[1])
+                h_new = max(dx_goal, dy_goal) + (math.sqrt(2) - 1) * min(dx_goal, dy_goal)
                 f_new = g_new + h_new
 
                 if cell_grid[x_new][y_new].f > f_new :
@@ -113,7 +128,6 @@ class global_nav :
 
                     heapq.heappush(cell_to_visit, (f_new, x_new, y_new))
 
-
     def update_new_obstacle(self,map):
         self.map = map
         new_path = self.find_path()
@@ -125,7 +139,7 @@ def main() :
 
     grid = [
         [1, 1, 1, 1],
-        [0, 0, 0, 1],
+        [0, 0, 1, 1],
         [1, 1, 0, 1],
         [1, 1, 1, 1]
     ]
@@ -210,19 +224,22 @@ def main() :
     ]   '''
     
 
-    pos = [0.030, 0.110]
-    dest = [2, 1]
+    pos = [0.100, 0.100]
+    dest = [0.200, 0.400]
     GlobalNav = global_nav(grid, pos, dest)
-
+    print("ftg")
     path = GlobalNav.find_path()
     print(path)
-    image_with_path = Affichage.draw_path_on_image(cv2.imread("quadrillage.jpg"), path, pos, 30, 20, np.array([[0, 0], [0, 0], [0, 0]], np.int32), grid)
+    image_with_path = Affichage.draw_path_on_image(cv2.imread("quadrillage.jpg"), path, pos, 30, np.array([
+    [0.0009, 0.0003, 0.0,   0.0],   # sigma_x = 0.03 m (3 cm) -> ~73 px 95% semi-major axis
+    [0.0003, 0.0004, 0.0,   0.0],   # sigma_y = 0.02 m (2 cm) -> ~45 px 95% semi-minor axis
+    [0.0,    0.0,    0.03,  0.0],   # sigma_theta = sqrt(0.03) ≈ 0.173 rad (10°) -> ±20° 95% cone
+    [0.0,    0.0,    0.0,   0.01]]), grid)
     cv2.imshow("Image with Path", image_with_path)
     cv2.waitKey(0)
     cv2.destroyAllWindows()
 
-
-# main()
+main()
 
 
 
