@@ -24,6 +24,7 @@ class global_nav :
         self.map = map #map of obstacles, binary
         self.thymio_pos_m = thymio_pos_m
         self.thymio_pos = self.Thymio_pos_on_matrix(thymio_pos_m) #position of thymio in the matrix
+        self.goal_pos = goal_pos
         self.goal_pos = self.Thymio_pos_on_matrix(goal_pos)
         self.directions = [(1, 0), (-1, 0), (0, 1), (0, -1)]
 
@@ -38,6 +39,7 @@ class global_nav :
         (75 + x * 150, 75 + y * 150)
         for x, y in path
         ]
+        print("yes")
         return scaled_path
 
 
@@ -74,7 +76,7 @@ class global_nav :
 
         cell_to_visit = []
         heapq.heappush(cell_to_visit, (0.0, x_start, y_start))
-
+        print(cell_to_visit)
         while cell_to_visit :
 
             _, x_actu, y_actu = heapq.heappop(cell_to_visit)
@@ -89,9 +91,9 @@ class global_nav :
                 y_new = y_actu + dy	
                 if not (0 <= x_new < rows and 0 <= y_new < columns):
                     continue
-                if self.map[x_new][y_new] == 1:
+                if self.map[x_new][y_new] == 0:
                     continue
-
+                print("ici")
                 if x_new == self.goal_pos[0] and y_new == self.goal_pos[1] :
                     cell_grid[x_new][y_new].parent_x = x_actu
                     cell_grid[x_new][y_new].parent_y = y_actu
@@ -210,19 +212,22 @@ def main() :
     ]   '''
     
 
-    pos = [0.030, 0.110]
-    dest = [2, 1]
+    pos = [0.100, 0.100]
+    dest = [0.200, 0.100]
     GlobalNav = global_nav(grid, pos, dest)
-
+    print("ftg")
     path = GlobalNav.find_path()
     print(path)
-    image_with_path = Affichage.draw_path_on_image(cv2.imread("quadrillage.jpg"), path, pos, 30, 20, np.array([[0, 0], [0, 0], [0, 0]], np.int32), grid)
+    image_with_path = Affichage.draw_path_on_image(cv2.imread("quadrillage.jpg"), path, pos, 30, np.array([
+    [0.0009, 0.0003, 0.0,   0.0],   # sigma_x = 0.03 m (3 cm) -> ~73 px 95% semi-major axis
+    [0.0003, 0.0004, 0.0,   0.0],   # sigma_y = 0.02 m (2 cm) -> ~45 px 95% semi-minor axis
+    [0.0,    0.0,    0.03,  0.0],   # sigma_theta = sqrt(0.03) ≈ 0.173 rad (10°) -> ±20° 95% cone
+    [0.0,    0.0,    0.0,   0.01]]), grid)
     cv2.imshow("Image with Path", image_with_path)
     cv2.waitKey(0)
     cv2.destroyAllWindows()
 
-
-# main()
+#main()
 
 
 
