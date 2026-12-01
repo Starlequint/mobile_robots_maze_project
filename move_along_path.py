@@ -1,4 +1,3 @@
-
 import numpy as np
 import time
 
@@ -10,18 +9,15 @@ import time
 FORWARD_SPEED = 150
 ROTATION_SPEED = 70
 
-K_STOP_LEFT = 0.00400
-K_STOP_RIGHT = 0.00450
 BRAKING_TIME = 0.5
 
 Kp_angle = 80
-Kp_lateral = 300
-MAX_CORRECTION = 30
 
 DT = 0.05
 WAYPOINT_TOLERANCE = 0.020
-ANGLE_TOLERANCE = 0.5
-MAX_FORWARD_ERROR = 0.35
+ANGLE_TOLERANCE = 0.050
+MAX_FORWARD_ERROR = 0.15
+OVERSHOOT_TOLERANCE = 0.020
 
 
 # ==========================================================
@@ -30,8 +26,12 @@ MAX_FORWARD_ERROR = 0.35
 
 def motors(left_speed=0, right_speed=0):
     return {
-        "motor.left.target": [int(np.clip(left_speed, -500, 500))],
-        "motor.right.target": [int(np.clip(right_speed, -500, 500))]
+        "motor.left.target": [
+            int(np.clip(left_speed, -500, 500))
+        ],
+        "motor.right.target": [
+            int(np.clip(right_speed, -500, 500))
+        ]
     }
 
 
@@ -41,8 +41,6 @@ def normalize_angle(angle):
 
 def initialize_path_state():
     return {
-        "rotation_direction": None,
-        "stop_error": 0.0,
         "brake_start": 0.0
     }
 
@@ -56,6 +54,7 @@ async def move_along_path(
     waypoint_index, mode, state,
     node, client, speed=FORWARD_SPEED
 ):
+
     path = np.asarray(path, dtype=float)
     pos = np.asarray(current_pos, dtype=float)
 
@@ -69,6 +68,17 @@ async def move_along_path(
         await node.set_variables(motors())
         raise ValueError("Invalid robot pose")
 
+    # Validate path.
+    if (
+        path.ndim != 2
+        or path.shape[1] != 2
+        or len(path) < 2
+        or not np.all(np.isfinite(path))
+        or waypoint_index < 1
+    ):
+        await node.set_variables(motors())
+        raise ValueError("Invalid path")
+
     # Final destination reached.
     if waypoint_index >= len(path):
         await node.set_variables(motors())
@@ -76,83 +86,90 @@ async def move_along_path(
 
     # Wait until the robot has stopped.
     if mode == "BRAKE":
+
         await node.set_variables(motors())
 
         if time.monotonic() - state["brake_start"] >= BRAKING_TIME:
             mode = "ROTATE"
 
         await client.sleep(DT)
+
         return waypoint_index, mode, False
 
-    # Manage waypoints.
-    while True:
+    # Current waypoint.
+    start = path[waypoint_index - 1]
+    target = path[waypoint_index]
 
-        start = path[waypoint_index - 1]
-        target = path[waypoint_index]
+    delta = target - pos
+    distance = np.linalg.norm(delta)
 
-        segment = target - start
-        length = np.linalg.norm(segment)
+    # ======================================================
+    # WAYPOINT VALIDATION
+    # ======================================================
 
-        if length < 1e-9:
-            await node.set_variables(motors())
-            raise ValueError("Invalid path segment")
+    if distance <= WAYPOINT_TOLERANCE:
 
-        direction = segment / length
-        distance = np.linalg.norm(target - pos)
-        progress = np.dot(pos - start, direction)
+        await node.set_variables(motors())
 
-        if mode != "FORWARD":
-            break
+        print("Waypoint reached:", waypoint_index)
 
-        if waypoint_index == len(path) - 1:
-            # if progress >= length:
-            #     await node.set_variables(motors())
-            #     raise RuntimeError("Final waypoint exceeded")
-            # break
+        waypoint_index += 1
 
-        next_segment = path[waypoint_index + 1] - target
-        next_length = np.linalg.norm(next_segment)
+        # Final waypoint reached.
+        if waypoint_index >= len(path):
+            return waypoint_index, "STOP", True
 
-        if next_length < 1e-9:
-            await node.set_variables(motors())
-            raise ValueError("Invalid next segment")
+        # Stop before moving towards the next waypoint.
+        state["brake_start"] = time.monotonic()
 
-        same_direction = np.allclose(
-            direction, next_segment / next_length,
-            atol=1e-6
+        await client.sleep(DT)
+
+        return waypoint_index, "BRAKE", False
+
+    # ======================================================
+    # OVERSHOOT PROTECTION
+    # ======================================================
+
+    segment = target - start
+    length = np.linalg.norm(segment)
+
+    if length < 1e-9:
+        await node.set_variables(motors())
+        raise ValueError("Invalid path segment")
+
+    direction = segment / length
+    progress = np.dot(pos - start, direction)
+
+    if progress > length + OVERSHOOT_TOLERANCE:
+
+        await node.set_variables(motors())
+
+        raise RuntimeError(
+            f"Waypoint {waypoint_index} exceeded"
         )
 
-        # Continue without stopping on straight segments.
-        if same_direction and (
-            distance <= WAYPOINT_TOLERANCE
-            or progress >= length
-        ):
-            waypoint_index += 1
-            continue
+    # ======================================================
+    # ANGULAR ERROR
+    # ======================================================
 
-        # Stop before changing direction.
-        if distance <= WAYPOINT_TOLERANCE:
-            waypoint_index += 1
-            return await brake("BRAKE")
-
-        if progress >= length:
-            break
-
-        break
-
-    # Angular and lateral errors.
-    target_theta = np.arctan2(-direction[1], direction[0])
+    # Target angle from the actual robot position.
+    target_theta = np.arctan2(-delta[1], delta[0])
 
     angle_error = normalize_angle(
         target_theta - current_theta
     )
 
-    # Rotate towards the waypoint.
+    # ======================================================
+    # ROTATION
+    # ======================================================
+
     if mode == "ROTATE":
 
         if abs(angle_error) <= ANGLE_TOLERANCE:
+
             await node.set_variables(motors())
             await client.sleep(BRAKING_TIME)
+
             return waypoint_index, "FORWARD", False
 
         turn = np.sign(angle_error) * min(
@@ -165,18 +182,28 @@ async def move_along_path(
 
         return waypoint_index, "ROTATE", False
 
-    # Stop and realign if the robot deviates significantly.
+    # ======================================================
+    # FORWARD MOVEMENT
+    # ======================================================
+
+    # Stop and realign if the direction is incorrect.
     if abs(angle_error) > MAX_FORWARD_ERROR:
+
         await node.set_variables(motors())
+
         state["brake_start"] = time.monotonic()
 
         await client.sleep(DT)
+
         return waypoint_index, "BRAKE", False
 
     # Slow down when approaching the waypoint.
-    forward_speed = min(speed, max(40, 1500 * distance))
+    forward_speed = min(
+        speed,
+        max(40, 1500 * distance)
+    )
 
-    # Move straight without continuous steering correction.
+    # Move straight.
     await node.set_variables(motors(
         forward_speed,
         forward_speed

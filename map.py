@@ -175,6 +175,8 @@ def cam_find_ends(frame, H):
 
             arrival = (x_m, y_m)
             arrival_pts = pts
+    print("Detected IDs:", ids)
+    print("Robot pose:", pose)
         
     return pose, pts_thymio, arrival, arrival_pts 
 

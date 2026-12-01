@@ -1,4 +1,3 @@
-
 import numpy as np
 
 
@@ -16,9 +15,9 @@ SENSOR_OFFSETS = {
 }
 
 IR_ANGLES = {
-    1: np.deg2rad(25),
+    1: np.deg2rad(20),
     2: 0.0,
-    3: np.deg2rad(-25)
+    3: np.deg2rad(-20)
 }
 
 DISTANCE_TOLERANCE = {1: 0.020, 2: 0.015, 3: 0.015}
@@ -84,7 +83,7 @@ def direction(theta):
 
 def rotation_matrix(theta):
     c, s = np.cos(theta), np.sin(theta)
-    return np.array([[c, -s], [s, c]])
+    return np.array([[c, -s], [-s, -c]])
 
 
 def frontal_to_axial_distance(i, distance):
@@ -137,7 +136,7 @@ def distance_to_wall(
     pos, theta, obstacle_map,
     resolution, max_dist=MAX_MAP_DISTANCE
 ):
-    ray = direction(theta)
+    ray = np.array([np.cos(theta), -np.sin(theta)])
     step = min(resolution / 2, 0.001)
 
     for d in np.arange(0, max_dist + step, step):
@@ -164,7 +163,7 @@ def identify_wall(origin, theta, cell, resolution):
         return None
 
     row, col = cell
-    ray = direction(theta)
+    ray = np.array([np.cos(theta), -np.sin(theta)])
 
     lower = np.array([col, row]) * resolution
     boundary = np.where(ray > 0, lower, lower + resolution)
@@ -224,11 +223,12 @@ def position_from_ir_sensors(
     R = rotation_matrix(theta_ref)
 
     try:
-        raw = np.asarray(node["prox.horizontal"], dtype=float)
+        data = node["prox.horizontal"]
+        raw = np.array([float(data[i]) for i in range(7)], dtype=float)
         print("Raw IR:", raw)
         print("Raw IR shape:", raw.shape)
 
-        if raw.ndim != 1 or not np.all(np.isfinite(raw[SENSOR_IDS])):
+        if raw.shape != (7,) or not np.all(np.isfinite(raw[SENSOR_IDS])):
             return None, None, None
 
     except (KeyError, IndexError, TypeError, ValueError) as e:
@@ -325,7 +325,7 @@ def position_from_ir_sensors(
             local_normal = -local_normal
 
         theta = normalize_angle(
-            np.arctan2(normal[1], normal[0])
+            np.arctan2(-normal[1], normal[0])
             - np.arctan2(local_normal[1], local_normal[0])
         )
 
@@ -395,5 +395,8 @@ def position_from_ir_sensors(
                 or identify_wall(origin, angle, cell, resolution) != wall
             ):
                 return None, None, obstacles_ir
+
+    if theta_ir is None:
+        return None, None, obstacles_ir
 
     return pos_ir, theta_ir, obstacles_ir
