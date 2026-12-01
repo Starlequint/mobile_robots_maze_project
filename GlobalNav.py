@@ -26,7 +26,10 @@ class global_nav :
         self.thymio_pos = self.Thymio_pos_on_matrix(thymio_pos_m) #position of thymio in the matrix
         self.goal_pos = goal_pos
         self.goal_pos = self.Thymio_pos_on_matrix(goal_pos)
-        self.directions = [(1, 0), (-1, 0), (0, 1), (0, -1)]
+        self.directions = [
+            (1, 0), (-1, 0), (0, 1), (0, -1),
+            (1, 1), (1, -1), (-1, 1), (-1, -1)
+        ]
 
     def Thymio_pos_on_matrix(self, thymio_pos):
         row = int(thymio_pos[1] / SQUARE_SIZE)
@@ -93,6 +96,11 @@ class global_nav :
                     continue
                 if self.map[x_new][y_new] == 0:
                     continue
+                # Prevent corner-cutting on diagonal moves
+                if dx != 0 and dy != 0:
+                    if self.map[x_actu + dx][y_actu] == 0 or self.map[x_actu][y_actu + dy] == 0:
+                        continue
+
                 print("ici")
                 if x_new == self.goal_pos[0] and y_new == self.goal_pos[1] :
                     cell_grid[x_new][y_new].parent_x = x_actu
@@ -100,8 +108,13 @@ class global_nav :
                     path = self.generate_path(cell_grid, x_new, y_new)
                     return path
 
-                g_new = cell_grid[x_actu][y_actu].g + 1.0
-                h_new = abs(x_new - self.goal_pos[0]) + abs(y_new - self.goal_pos[1])
+                step_cost = math.sqrt(2) if (dx != 0 and dy != 0) else 1.0
+                g_new = cell_grid[x_actu][y_actu].g + step_cost
+
+                # Octile distance heuristic (admissible for 8-connected grids)
+                dx_goal = abs(x_new - self.goal_pos[0])
+                dy_goal = abs(y_new - self.goal_pos[1])
+                h_new = max(dx_goal, dy_goal) + (math.sqrt(2) - 1) * min(dx_goal, dy_goal)
                 f_new = g_new + h_new
 
                 if cell_grid[x_new][y_new].f > f_new :
@@ -115,7 +128,6 @@ class global_nav :
 
                     heapq.heappush(cell_to_visit, (f_new, x_new, y_new))
 
-
     def update_new_obstacle(self,map):
         self.map = map
         new_path = self.find_path()
@@ -127,7 +139,7 @@ def main() :
 
     grid = [
         [1, 1, 1, 1],
-        [0, 0, 0, 1],
+        [0, 0, 1, 1],
         [1, 1, 0, 1],
         [1, 1, 1, 1]
     ]
@@ -213,7 +225,7 @@ def main() :
     
 
     pos = [0.100, 0.100]
-    dest = [0.200, 0.100]
+    dest = [0.200, 0.400]
     GlobalNav = global_nav(grid, pos, dest)
     print("ftg")
     path = GlobalNav.find_path()
@@ -227,7 +239,7 @@ def main() :
     cv2.waitKey(0)
     cv2.destroyAllWindows()
 
-#main()
+main()
 
 
 
