@@ -78,7 +78,6 @@ def draw_path_on_image(image, path, thymio_pos, orientation, filter_matrix, map)
     cv2.circle(image, thymio_pos, DOT_RADIUS, COLOR_GREEN, -1)
 
     # Ellipse de Position -----------------------------------------------------------------------
-    # Ellipse de Position -----------------------------------------------------------------------
     # Scale covariance from m^2 to pixel^2
     S = np.diag([scalingx * CONVERSION_TO_M, scalingy * CONVERSION_TO_M])
     cov_px = S @ filter_matrix[0:2, 0:2] @ S.T
@@ -117,12 +116,5 @@ def draw_path_on_image(image, path, thymio_pos, orientation, filter_matrix, map)
     #Set transparency ---------------------------------------------------------------------------------------
 
     image_transparent = cv2.addWeighted(overlay, TRANSPARENCY, image, 1 - TRANSPARENCY, 0)
-
-
-    
-    #print(path[-1][0]*scalingx, path[-1][1] * scalingy)
-    #print(path[-1][0]*scalingx, path[-1][1] * scalingy)
-    
-
 
     return image_transparent
