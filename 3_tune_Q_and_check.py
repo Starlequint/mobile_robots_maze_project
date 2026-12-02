@@ -4,13 +4,13 @@ STEP 3/3 - Tune the process noise Q and check filter consistency
 ================================================================
 
 Replays recorded moving logs through an exact copy of your PoseKalman
-(state [x, y, theta, vx, vy, omega], sequential cam -> IR -> encoder updates,
+(state [x, y, theta, vx, vy, omega], sequential encoder -> camera updates,
 encoder "measurement" = previous filtered pose + odometry increment) and
 finds the Q that maximises the innovation likelihood:
 
     NLL = sum over updates of 0.5 * ( log det S + y^T S^-1 y )
 
-R_cam / R_ir / R_enc are taken from tuned_R.json (step 2) and held fixed,
+R_cam / R_enc are taken from tuned_R.json (step 2) and held fixed,
 because Q and R are not jointly identifiable from innovations alone.
 Add --tune-R-scale to also fit one multiplier per R as a final polish.
 
@@ -35,8 +35,8 @@ NIS   mean normalised innovation squared per sensor; should be ~3 (3 dof).
         below the band -> filter under-confident (R or Q too large)
 Whiteness  lag-1 autocorrelation of camera innovations; should be ~0.
 Dropout test  camera withheld during the first second of every 3 s; the filter
-        has to coast on IR + encoders + model, and is scored against the
-        withheld camera pose. This is the honest test of Q (and R_enc).
+        has to coast on encoders + model, and is scored against the withheld
+        camera pose.
 """
 
 import argparse
@@ -51,7 +51,10 @@ except ImportError:  # fallback below
     minimize = None
 
 DEFAULT_Q = np.array([1e-4, 1e-4, 1e-4, 1e-2, 1e-2, 1e-2])   # as in the notebook
-DEFAULT_R = {"R_cam": [0.01] * 3, "R_ir": [0.03] * 3, "R_enc": [0.02] * 3}
+DEFAULT_R = {
+    "R_cam": [0.005**2, 0.005**2, 0.030**2],
+    "R_enc": [0.020**2, 0.020**2, 0.100**2],
+}
 LOG10_Q_BOUNDS = (-10.0, 2.0)
 LOG10_RS_BOUNDS = (-1.0, 1.0)
 BURN_IN = 20
@@ -79,10 +82,11 @@ class PoseKF:
         self.x[:3] = x0
         self.P = P0.copy()
 
-    def predict(self):
+    def predict(self, dt):
+        self.F[0, 3] = self.F[1, 4] = self.F[2, 5] = dt
         self.x = self.F @ self.x
         self.x[2] = wrap(self.x[2])
-        self.P = self.F @ self.P @ self.F.T + self.Q
+        self.P = self.F @ self.P @ self.F.T + self.Q * (dt / 0.05)
 
     def update(self, z, R):
         y = z - self.H @ self.x[:]
@@ -91,8 +95,8 @@ class PoseKF:
         K = np.linalg.solve(S.T, (self.P @ self.H.T).T).T
         self.x = self.x + K @ y
         self.x[2] = wrap(self.x[2])
-        self.P = (np.eye(6) - K @ self.H) @ self.P
-        self.P = 0.5 * (self.P + self.P.T)
+        A = np.eye(6) - K @ self.H
+        self.P = A @ self.P @ A.T + K @ R @ K.T
         nis = float(y @ np.linalg.solve(S, y))
         logdet = np.linalg.slogdet(S)[1]
         return y, nis, logdet
@@ -114,47 +118,55 @@ def odom_step(pose, vl, vr, dt, odo):
 def replay(d, q, Rs, odo, dt, cam_mask=None, collect=False, nll_enc=False):
     n = len(d["t"])
     cam = np.c_[d["cam_x"], d["cam_y"], d["cam_th"]]
-    ir = np.c_[d["ir_x"], d["ir_y"], d["ir_th"]]
     cam_ok = np.isfinite(cam).all(axis=1)
-    ir_ok = np.isfinite(ir).all(axis=1)
     enc_ok = np.isfinite(d["vl"]) & np.isfinite(d["vr"])
     step_dt = np.diff(d["t"], prepend=d["t"][0])
     step_dt = np.where((step_dt > 0) & (step_dt < 0.5), step_dt, dt)
+    step_dt = np.clip(step_dt, 1e-3, 0.25)
 
     use_cam = cam_ok if cam_mask is None else (cam_ok & ~cam_mask)
     if not use_cam.any():
         return None
     k0 = int(np.argmax(use_cam))
 
-    kf = PoseKF(dt, q, cam[k0], np.diag(list(np.diag(Rs["R_cam"])) + [0.1, 0.1, 0.1]))
+    P0 = np.eye(6)
+    P0[:3, :3] = Rs["R_cam"]
+    kf = PoseKF(dt, q, cam[k0], P0)
     nll, n_upd = 0.0, 0
-    nis = {"cam": [], "ir": [], "enc": []}
+    nis = {"cam": [], "enc": []}
     cam_innov = []
     track = np.full((n, 3), np.nan)
 
     for k in range(k0 + 1, n):
-        kf.predict()
-        counted = (k - k0) > BURN_IN
         prev_pose = np.array([*track[k - 1, :2], track[k - 1, 2]]) if k - 1 > k0 else np.r_[cam[k0]]
         if not np.all(np.isfinite(prev_pose)):
             prev_pose = kf.x[:3].copy()
 
-        if use_cam[k]:
-            y, s, ld = kf.update(cam[k], Rs["R_cam"])
-            if counted:
-                nll += 0.5 * (ld + s); n_upd += 1; nis["cam"].append(s)
-            cam_innov.append(y)
-        if ir_ok[k]:
-            y, s, ld = kf.update(ir[k], Rs["R_ir"])
-            if counted:
-                nll += 0.5 * (ld + s); n_upd += 1; nis["ir"].append(s)
+        z_enc = None
         if enc_ok[k]:
-            z = odom_step(prev_pose, d["vl"][k], d["vr"][k], step_dt[k], odo)
-            y, s, ld = kf.update(z, Rs["R_enc"])
+            z_enc = odom_step(prev_pose, d["vl"][k], d["vr"][k], step_dt[k], odo)
+
+        camera_used = bool(use_cam[k])
+        if camera_used and z_enc is not None:
+            innovation = cam[k] - z_enc
+            innovation[2] = wrap(innovation[2])
+            covariance = kf.P[:3, :3] + Rs["R_enc"] + Rs["R_cam"]
+            distance = float(innovation @ np.linalg.solve(covariance, innovation))
+            camera_used = np.isfinite(distance) and distance <= 16.27
+
+        kf.predict(step_dt[k])
+        counted = (k - k0) > BURN_IN
+        if z_enc is not None:
+            y, s, ld = kf.update(z_enc, Rs["R_enc"])
             if counted:
                 nis["enc"].append(s)
                 if nll_enc:   # off by default: z is built from the previous posterior, so it is not independent
                     nll += 0.5 * (ld + s); n_upd += 1
+        if camera_used:
+            y, s, ld = kf.update(cam[k], Rs["R_cam"])
+            if counted:
+                nll += 0.5 * (ld + s); n_upd += 1; nis["cam"].append(s)
+            cam_innov.append(y)
 
         track[k] = kf.x[:3]
 
@@ -248,7 +260,7 @@ def optimise(f, x0, bounds, verbose=True):
 # Reporting
 # ---------------------------------------------------------------------------
 def consistency_report(logs, q, Rs, odo, dt, title):
-    all_nis = {"cam": [], "ir": [], "enc": []}
+    all_nis = {"cam": [], "enc": []}
     innov = []
     for d in logs:
         r = replay(d, q, Rs, odo, dt, collect=True)
@@ -295,11 +307,11 @@ def main():
     dt = args.dt or float(np.median(np.concatenate([np.diff(d["t"]) for d in logs])))
     print(f"filter dt = {dt*1e3:.1f} ms")
 
-    odo = {"speed_factor": 0.0004, "wheel_base": 0.095, "y_sign": -1.0, "turn_sign": 1.0}
+    odo = {"speed_factor": 0.00032, "wheel_base": 0.098, "y_sign": -1.0, "turn_sign": 1.0}
     Rjson = dict(DEFAULT_R)
     if Path(args.R).exists():
         j = json.loads(Path(args.R).read_text())
-        for k in ("R_cam", "R_ir", "R_enc"):
+        for k in ("R_cam", "R_enc"):
             Rjson[k] = j[k]
         for k in odo:
             odo[k] = j.get(k, odo[k])
@@ -322,18 +334,18 @@ def main():
     q = 10 ** xq
 
     # -- optional R scales -------------------------------------------------
-    scales = np.ones(3)
+    scales = np.ones(2)
     if args.tune_R_scale:
         print("\nPolishing R multipliers (Q fixed) ...")
 
         def Rscaled(s):
-            return {"R_cam": Rs["R_cam"] * s[0], "R_ir": Rs["R_ir"] * s[1], "R_enc": Rs["R_enc"] * s[2]}
+            return {"R_cam": Rs["R_cam"] * s[0], "R_enc": Rs["R_enc"] * s[1]}
 
         f_r = lambda x: total_nll(logs, q, Rscaled(10 ** x), odo, dt, args.include_enc_nll)
-        xs = optimise(f_r, np.zeros(3), [LOG10_RS_BOUNDS] * 3)
+        xs = optimise(f_r, np.zeros(2), [LOG10_RS_BOUNDS] * 2)
         scales = 10 ** xs
         Rs = Rscaled(scales)
-        print(f"  multipliers: cam x{scales[0]:.2f}, ir x{scales[1]:.2f}, enc x{scales[2]:.2f}")
+        print(f"  multipliers: cam x{scales[0]:.2f}, enc x{scales[1]:.2f}")
 
     # -- after -------------------------------------------------------------
     consistency_report(logs, q, Rs, odo, dt, "AFTER (tuned)")
@@ -346,9 +358,9 @@ def main():
     out = {
         "Q_diag": q.tolist(),
         "R_cam": np.diag(Rs["R_cam"]).tolist(),
-        "R_ir": np.diag(Rs["R_ir"]).tolist(),
         "R_enc": np.diag(Rs["R_enc"]).tolist(),
         "dt": dt,
+        "odometry": odo,
         "dropout_rmse_before_m": rp0, "dropout_rmse_after_m": rp1,
     }
     Path(args.out).write_text(json.dumps(out, indent=2))
@@ -356,8 +368,12 @@ def main():
     print(f"\nSaved {args.out}\n\nPaste into PoseKalman.__init__ (units: m, m, rad, m/s, m/s, rad/s):")
     print("-" * 70)
     print("self.Q = np.diag([" + ", ".join(f"{v:.3e}" for v in q) + "])")
-    for k in ("R_cam", "R_ir", "R_enc"):
+    for k in ("R_cam", "R_enc"):
         print(f"self.{k} = np.diag([" + ", ".join(f"{v:.3e}" for v in np.diag(Rs[k])) + "])")
+    print(f"MOTOR_TO_MS = {odo['speed_factor']:.8g}")
+    print(f"WHEEL_BASE = {odo['wheel_base']:.8g}")
+    print(f"ENCODER_Y_SIGN = {odo['y_sign']:+.0f}")
+    print(f"ENCODER_TURN_SIGN = {odo['turn_sign']:+.0f}")
     print("-" * 70)
     print(f"Use dt = {dt:.3f} in PoseKalman(dt=...) so F matches the real loop period.")
 

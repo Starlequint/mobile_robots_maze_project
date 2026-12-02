@@ -5,15 +5,13 @@ STEP 1/3 - Record raw sensor data for covariance tuning
 
 Logs, at every camera frame:
     * camera pose        (cam_x, cam_y [m], cam_th [rad])      <- map.py
-    * IR pose            (ir_x,  ir_y  [m], ir_th  [rad])      <- position_from_IR_sensors.py
     * wheel speeds       (vl, vr  [Thymio units])              <- encoders / motor.*.speed
     * optional ground truth (gt_x, gt_y, gt_th) that YOU measured with a ruler
 
 Record two kinds of logs (the more, the better):
 
-  A) STATIC  - the robot sits still somewhere on the board (try 3-4 different
-               places, including spots where IR sees walls and spots where it
-               does not).  This gives the pure sensor noise floor.
+  A) STATIC  - the robot sits still somewhere on the board. This gives the
+               camera noise floor.
 
         python 1_record_tuning_data.py --out logs/static_A.csv --duration 30 \
                --gt 0.30 0.22 0
@@ -44,18 +42,12 @@ import numpy as np
 import cv2
 
 # ---------------------------------------------------------------------------
-# Convention switches
+# Convention switch
 # ---------------------------------------------------------------------------
-# map.py returns theta in DEGREES, 0..360, defined as atan2(y - fy, fx - x)
-# with image y pointing DOWN.  position_from_IR_sensors.py expects RADIANS and
-# uses direction(theta) = (cos, sin) with the same y-down axes.  Those two
-# conventions are mirror images of each other.  If the IR estimate is almost
-# never valid (see the "IR valid" percentage printed at the end), re-record
-# with CAM_THETA_SIGN = -1.0.
+# map.py returns theta in degrees, 0..360.
 CAM_THETA_SIGN = +1.0
 
 COLUMNS = ["t", "cam_x", "cam_y", "cam_th",
-           "ir_x", "ir_y", "ir_th",
            "vl", "vr",
            "gt_x", "gt_y", "gt_th"]
 
@@ -93,20 +85,6 @@ def load_map_module(map_path):
     return mod
 
 
-def load_ir_function(code_dir):
-    sys.path.insert(0, str(code_dir))
-    try:
-        from position_from_IR_sensors import position_from_ir_sensors
-    except SyntaxError as e:
-        sys.exit(
-            f"\nposition_from_IR_sensors.py has a syntax error: {e}\n"
-            "Hint: in position_from_ir_sensors(), the line\n"
-            "    node = client.wait_for_node()x\n"
-            "has a stray 'x' at the end. Remove it.\n"
-        )
-    return position_from_ir_sensors
-
-
 # ---------------------------------------------------------------------------
 # Camera helpers
 # ---------------------------------------------------------------------------
@@ -122,24 +100,6 @@ def get_cam_pose(mod, frame, H):
     return np.array([x, y]), wrap(CAM_THETA_SIGN * np.deg2rad(th_deg))
 
 
-def acquire_map(mod, cap, max_tries=900):
-    """Majority-vote occupancy matrix, as in map.py's main_loop()."""
-    hist = []
-    n = mod.N_STABLE
-    for _ in range(max_tries):
-        ok, frame = cap.read()
-        if not ok:
-            continue
-        H = mod.detect_board(frame)
-        if H is None:
-            continue
-        M, _ = mod.cam_find_map(frame, H)
-        hist.append(M.copy())
-        if len(hist) == n:
-            return (np.sum(hist, axis=0) > n // 2).astype(np.uint8)
-    sys.exit("Could not see the four ArUco markers - check the camera.")
-
-
 # ---------------------------------------------------------------------------
 # Thymio helpers
 # ---------------------------------------------------------------------------
@@ -149,7 +109,7 @@ def connect_thymio():
     node = client.aw(client.wait_for_node())
     client.aw(node.lock())
     client.aw(node.wait_for_variables(
-        {"prox.horizontal", "motor.left.speed", "motor.right.speed"}))
+        {"motor.left.speed", "motor.right.speed"}))
     return client, node
 
 
@@ -177,8 +137,8 @@ def main():
     ap.add_argument("--out", required=True, help="output CSV path")
     ap.add_argument("--duration", type=float, default=60.0, help="seconds")
     ap.add_argument("--camera", type=int, default=1, help="cv2.VideoCapture index")
-    ap.add_argument("--code-dir", default=".", help="folder with map.py and position_from_IR_sensors.py")
-    ap.add_argument("--no-thymio", action="store_true", help="camera only (no IR / encoders)")
+    ap.add_argument("--code-dir", default=".", help="folder with map.py")
+    ap.add_argument("--no-thymio", action="store_true", help="camera only (no encoders)")
     ap.add_argument("--drive", action="store_true",
                     help="drive the robot with a built-in excitation pattern (WATCH IT: it can leave the board)")
     ap.add_argument("--speed", type=float, default=100.0, help="base motor speed for --drive")
@@ -190,7 +150,6 @@ def main():
 
     code_dir = Path(args.code_dir).resolve()
     mod = load_map_module(code_dir / "map.py")
-    ir_fn = None if args.no_thymio else load_ir_function(code_dir)
 
     cap = cv2.VideoCapture(args.camera)
     if not cap.isOpened():
@@ -200,10 +159,6 @@ def main():
     if not args.no_thymio:
         client, node = connect_thymio()
 
-    print("Acquiring occupancy map ...")
-    obstacle_map = acquire_map(mod, cap)
-    print(obstacle_map)
-
     if args.gt:
         gt = [args.gt[0], args.gt[1], wrap(CAM_THETA_SIGN * np.deg2rad(args.gt[2]))]
     else:
@@ -211,7 +166,6 @@ def main():
 
     rows = []
     last_cmd = None
-    ir_error_reported = False
     t0 = time.time()
     print(f"Recording for {args.duration:.0f} s ... (q to stop)")
 
@@ -230,7 +184,6 @@ def main():
             if cam is not None:
                 cam_row = [cam[0][0], cam[0][1], cam[1]]
 
-            ir_row = [np.nan] * 3
             vl = vr = np.nan
 
             if node is not None:
@@ -244,22 +197,7 @@ def main():
                 vl = scalar(node["motor.left.speed"])
                 vr = scalar(node["motor.right.speed"])
 
-                try:
-                    pos_ir, th_ir, _ = ir_fn(
-                        None if cam is None else cam[0],
-                        None if cam is None else cam[1],
-                        None, None,
-                        obstacle_map, mod.CELL_SIZE_M, node)
-                    if pos_ir is not None:
-                        ir_row[0], ir_row[1] = float(pos_ir[0]), float(pos_ir[1])
-                    if th_ir is not None:
-                        ir_row[2] = float(th_ir)
-                except Exception as e:  # keep recording even if IR code breaks
-                    if not ir_error_reported:
-                        print(f"[warning] IR localisation raised: {e!r}")
-                        ir_error_reported = True
-
-            rows.append([t] + cam_row + ir_row + [vl, vr] + gt)
+            rows.append([t] + cam_row + [vl, vr] + gt)
 
             if not args.no_preview:
                 cv2.putText(frame, f"t={t:5.1f}s  rows={len(rows)}", (20, 30),
@@ -288,16 +226,9 @@ def main():
     np.savetxt(out, arr, delimiter=",", header=",".join(COLUMNS), comments="")
 
     cam_ok = np.isfinite(arr[:, 1:4]).all(axis=1).mean() * 100
-    ir_pos = np.isfinite(arr[:, 4:6]).all(axis=1).mean() * 100
-    ir_full = np.isfinite(arr[:, 4:7]).all(axis=1).mean() * 100
     rate = (len(arr) - 1) / max(arr[-1, 0] - arr[0, 0], 1e-9)
     print(f"\nSaved {len(arr)} rows to {out}  (~{rate:.1f} Hz)")
     print(f"  camera valid     : {cam_ok:5.1f} %")
-    print(f"  IR position valid: {ir_pos:5.1f} %")
-    print(f"  IR pos+theta     : {ir_full:5.1f} %   <- the filter only uses these")
-    if not args.no_thymio and ir_full < 1:
-        print("  IR is almost never valid: try CAM_THETA_SIGN = -1.0 (see top of file),"
-              " and check the robot is near walls.")
     print("\nNext: python 2_estimate_R_from_logs.py --static logs/static_*.csv --moving logs/moving_*.csv")
 
 
