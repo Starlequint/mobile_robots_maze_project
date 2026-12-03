@@ -1,51 +1,55 @@
 #!/usr/bin/env python3
 """
-STEP 1/3 - Record raw sensor data for covariance tuning
-=======================================================
+STEP 1/3 - Record raw sensor data for covariance tuning (standalone)
+====================================================================
 
-Logs, at every camera frame:
-    * camera pose        (cam_x, cam_y [m], cam_th [rad])      <- map.py
-    * wheel speeds       (vl, vr  [Thymio units])              <- encoders / motor.*.speed
-    * optional ground truth (gt_x, gt_y, gt_th) that YOU measured with a ruler
+No dependency on map.py or the notebook: the ArUco detection below is a copy of
+detect_board() / cam_find_ends() from main.ipynb.
 
-Record two kinds of logs (the more, the better):
+How the pose is obtained (same as the notebook):
+    * ArUco IDs 0..3 on the board corners  -> homography H (all 4 must be visible)
+    * ArUco ID 4 on the Thymio             -> x, y [m] and heading
+    * (the "pink square" drawn in the notebook is only the overlay of detected markers)
 
-  A) STATIC  - the robot sits still somewhere on the board. This gives the
-               camera noise floor.
+Logs at every camera frame:
+    t, cam_x, cam_y [m], cam_th [rad], vl, vr [Thymio units], gt_x, gt_y, gt_th
 
-        python 1_record_tuning_data.py --out logs/static_A.csv --duration 30 \
-               --gt 0.30 0.22 0
-
-  B) MOVING  - the robot drives around (use --drive for a built-in excitation
-               pattern, or push it by hand with --no-drive and motors off).
-               This gives dynamic errors, odometry drift and the data that is
-               used to tune Q.
-
-        python 1_record_tuning_data.py --out logs/moving_A.csv --duration 90 --drive
+Examples
+--------
+  STATIC (robot sits still):
+      python 1_record_tuning_data.py --out logs/static_A.csv --duration 30 --gt 0.30 0.22 0
+  MOVING (built-in excitation pattern; watch the robot!):
+      python 1_record_tuning_data.py --out logs/moving_A.csv --duration 90 --drive
+  Camera only, to check detection first:
+      python 1_record_tuning_data.py --out logs/test.csv --duration 10 --no-thymio
 
 Press q in the preview window (or Ctrl-C) to stop early.
-
-NOTE ON IMPORTING map.py
-------------------------
-map.py calls main_loop() at import time, which would block. This script loads
-it with that last line stripped, so you do not need to modify map.py.
-(You should still guard it with `if __name__ == "__main__":` at some point.)
 """
 
 import argparse
 import sys
 import time
-import types
 from pathlib import Path
 
 import numpy as np
 import cv2
 
 # ---------------------------------------------------------------------------
-# Convention switch
+# Board / ArUco parameters  (copied from main.ipynb)
 # ---------------------------------------------------------------------------
-# map.py returns theta in degrees, 0..360.
-CAM_THETA_SIGN = +1.0
+SQUARE_SIZE = 0.149
+N_ROWS, N_COLS = 5, 7
+CELL_PX = 40
+CELL_SIZE_M = SQUARE_SIZE
+BOARD_W = N_COLS * CELL_PX
+BOARD_H = N_ROWS * CELL_PX
+OFFSET = 0 / 14.9 * CELL_PX
+
+THYMIO_ID = 4
+CAM_THETA_SIGN = +1.0          # notebook convention: degrees 0..360, then deg2rad + wrap
+
+detector = cv2.aruco.ArucoDetector(
+    cv2.aruco.getPredefinedDictionary(cv2.aruco.DICT_4X4_50))
 
 COLUMNS = ["t", "cam_x", "cam_y", "cam_th",
            "vl", "vr",
@@ -62,42 +66,45 @@ def wrap(a):
     return (a + np.pi) % (2 * np.pi) - np.pi
 
 
-def scalar(v):
-    return float(np.asarray(v, dtype=float).ravel()[0])
-
-
 # ---------------------------------------------------------------------------
-# Loading the user's modules
+# Camera: one detection pass per frame
 # ---------------------------------------------------------------------------
-def load_map_module(map_path):
-    """Execute map.py without its trailing `main_loop()` call."""
-    lines = Path(map_path).read_text().rstrip().splitlines()
-    while lines and lines[-1].strip() == "main_loop()":
-        lines.pop()
-
-    try:
-        import Affichage  # noqa: F401
-    except ImportError:
-        sys.modules["Affichage"] = types.ModuleType("Affichage")
-
-    mod = types.ModuleType("thymio_map")
-    exec(compile("\n".join(lines), str(map_path), "exec"), mod.__dict__)
-    return mod
+def detect_markers(frame):
+    corners, ids, _ = detector.detectMarkers(frame)
+    markers = {}
+    if ids is not None:
+        for mid, c in zip(ids.flatten(), corners):
+            markers[int(mid)] = c[0]
+    return markers
 
 
-# ---------------------------------------------------------------------------
-# Camera helpers
-# ---------------------------------------------------------------------------
-def get_cam_pose(mod, frame, H):
-    """Return (xy [m], theta [rad]) or None."""
-    if H is None:
+def board_homography(markers):
+    """Homography camera px -> board px, or None if markers 0..3 are not all seen."""
+    if not all(i in markers for i in range(4)):
         return None
-    res = mod.cam_find_ends(frame, H)      # may be a 3- or 4-tuple (see map.py)
-    pose = res[0]
-    if pose is None:
+    src = np.float32([markers[0][2], markers[1][3], markers[2][0], markers[3][1]])
+    dst = np.float32([[-OFFSET, -OFFSET],
+                      [BOARD_W + OFFSET, -OFFSET],
+                      [BOARD_W + OFFSET, BOARD_H + OFFSET],
+                      [-OFFSET, BOARD_H + OFFSET]])
+    return cv2.getPerspectiveTransform(src, dst)
+
+
+def thymio_pose(markers, H):
+    """Return (x_m, y_m, theta_rad) from marker 4, or None."""
+    if H is None or THYMIO_ID not in markers:
         return None
-    x, y, th_deg = pose
-    return np.array([x, y]), wrap(CAM_THETA_SIGN * np.deg2rad(th_deg))
+    pts = markers[THYMIO_ID]
+
+    def to_board(p):
+        return cv2.perspectiveTransform(np.float32([[p]]), H)[0, 0]
+
+    x, y = to_board(np.mean(pts, axis=0))
+    fx, fy = to_board((pts[0] + pts[1]) / 2)
+    theta_deg = np.degrees(np.arctan2(y - fy, fx - x)) % 360
+    x_m = x / CELL_PX * CELL_SIZE_M
+    y_m = y / CELL_PX * CELL_SIZE_M
+    return x_m, y_m, wrap(CAM_THETA_SIGN * np.deg2rad(theta_deg))
 
 
 # ---------------------------------------------------------------------------
@@ -108,9 +115,12 @@ def connect_thymio():
     client = ClientAsync()
     node = client.aw(client.wait_for_node())
     client.aw(node.lock())
-    client.aw(node.wait_for_variables(
-        {"motor.left.speed", "motor.right.speed"}))
+    client.aw(node.wait_for_variables({"motor.left.speed", "motor.right.speed"}))
     return client, node
+
+
+def scalar(node, name):
+    return float(np.asarray(node[name], dtype=float).ravel()[0])
 
 
 def drive_command(t, speed):
@@ -136,24 +146,21 @@ def main():
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--out", required=True, help="output CSV path")
     ap.add_argument("--duration", type=float, default=60.0, help="seconds")
-    ap.add_argument("--camera", type=int, default=1, help="cv2.VideoCapture index")
-    ap.add_argument("--code-dir", default=".", help="folder with map.py")
+    ap.add_argument("--camera", type=int, default=1, help="cv2.VideoCapture index (notebook uses 1)")
     ap.add_argument("--no-thymio", action="store_true", help="camera only (no encoders)")
     ap.add_argument("--drive", action="store_true",
-                    help="drive the robot with a built-in excitation pattern (WATCH IT: it can leave the board)")
+                    help="drive the robot with a built-in excitation pattern (it can leave the board)")
     ap.add_argument("--speed", type=float, default=100.0, help="base motor speed for --drive")
     ap.add_argument("--gt", nargs=3, type=float, metavar=("X_M", "Y_M", "THETA_DEG"),
-                    help="hand-measured ground-truth pose for STATIC logs "
-                         "(same convention as the map.py overlay)")
+                    help="hand-measured ground-truth pose for STATIC logs")
     ap.add_argument("--no-preview", action="store_true")
     args = ap.parse_args()
 
-    code_dir = Path(args.code_dir).resolve()
-    mod = load_map_module(code_dir / "map.py")
-
     cap = cv2.VideoCapture(args.camera)
     if not cap.isOpened():
-        sys.exit(f"Cannot open camera {args.camera}")
+        sys.exit(f"Cannot open camera {args.camera} (try --camera 0)")
+    cap.set(cv2.CAP_PROP_FRAME_WIDTH, 960)     # same as project_FSM
+    cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 720)
 
     client = node = None
     if not args.no_thymio:
@@ -166,6 +173,9 @@ def main():
 
     rows = []
     last_cmd = None
+    H = None                         # board is fixed: keep the last valid homography
+    n_board = n_pose = 0
+    last_print = 0.0
     t0 = time.time()
     print(f"Recording for {args.duration:.0f} s ... (q to stop)")
 
@@ -178,30 +188,46 @@ def main():
             if t > args.duration:
                 break
 
-            H = mod.detect_board(frame)
-            cam = get_cam_pose(mod, frame, H)
+            markers = detect_markers(frame)
+            Hn = board_homography(markers)
+            if Hn is not None:
+                H = Hn                # refresh when all 4 corners are visible
+                n_board += 1
+            pose = thymio_pose(markers, H)
+
             cam_row = [np.nan] * 3
-            if cam is not None:
-                cam_row = [cam[0][0], cam[0][1], cam[1]]
+            if pose is not None:
+                cam_row = list(pose)
+                n_pose += 1
 
             vl = vr = np.nan
-
             if node is not None:
                 if args.drive:
                     cmd = drive_command(t, args.speed)
                     if cmd != last_cmd:
                         set_motors(client, node, *cmd)
                         last_cmd = cmd
-
-                client.aw(client.sleep(0.01))   # let tdmclient refresh variables
-                vl = scalar(node["motor.left.speed"])
-                vr = scalar(node["motor.right.speed"])
+                client.aw(client.sleep(0.01))     # let tdmclient refresh variables
+                vl = scalar(node, "motor.left.speed")
+                vr = scalar(node, "motor.right.speed")
 
             rows.append([t] + cam_row + [vl, vr] + gt)
 
+            if t - last_print > 1.0:              # 1 Hz diagnostic
+                last_print = t
+                print(f"  t={t:5.1f}s  markers seen={sorted(markers)}  "
+                      f"board H={'ok' if H is not None else 'MISSING (need ids 0-3)'}  "
+                      f"robot id{THYMIO_ID}={'ok' if pose is not None else 'not seen'}")
+
             if not args.no_preview:
-                cv2.putText(frame, f"t={t:5.1f}s  rows={len(rows)}", (20, 30),
-                            cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 255, 0), 2)
+                cv2.aruco.drawDetectedMarkers(
+                    frame, [m.reshape(1, 4, 2) for m in markers.values()],
+                    np.array(list(markers.keys())).reshape(-1, 1) if markers else None)
+                msg = (f"t={t:5.1f}s rows={len(rows)} "
+                       f"board={'OK' if H is not None else 'NO'} "
+                       f"robot={'OK' if pose is not None else 'NO'}")
+                cv2.putText(frame, msg, (20, 30), cv2.FONT_HERSHEY_SIMPLEX,
+                            0.7, (0, 255, 0) if pose is not None else (0, 0, 255), 2)
                 cv2.imshow("recording", frame)
                 if cv2.waitKey(1) & 0xFF == ord("q"):
                     break
@@ -229,6 +255,10 @@ def main():
     rate = (len(arr) - 1) / max(arr[-1, 0] - arr[0, 0], 1e-9)
     print(f"\nSaved {len(arr)} rows to {out}  (~{rate:.1f} Hz)")
     print(f"  camera valid     : {cam_ok:5.1f} %")
+    if cam_ok < 50:
+        print("  -> low: check the 1 Hz lines above. 'MISSING' = the 4 corner markers "
+              "(ids 0-3) are not all visible; 'not seen' = robot marker id 4 is hidden "
+              "or the wrong id.")
     print("\nNext: python 2_estimate_R_from_logs.py --static logs/static_*.csv --moving logs/moving_*.csv")
 
 
