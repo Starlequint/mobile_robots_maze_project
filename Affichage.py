@@ -21,7 +21,7 @@ SCALE_FACTOR = 2.448
 
 
 
-def draw_path_on_image(image, path, thymio_pos, orientation, filter_matrix, map):
+def draw_path_on_image(image, path, thymio_pos, orientation, filter_matrix, map, next_point):
     # image.shape is (height, width, channels) -> (y, x)
     height, width = image.shape[:2]
     taille_case = 150
@@ -69,7 +69,7 @@ def draw_path_on_image(image, path, thymio_pos, orientation, filter_matrix, map)
 
     # Connect Thymio's position to the first scaled point of the path
     if pixel_path:
-        cv2.line(image, thymio_pos, pixel_path[0], COLOR_GREEN, LINE_THICKNESS)
+        cv2.line(image, thymio_pos, next_point, COLOR_GREEN, LINE_THICKNESS)
 
 
     #Draw Thymio's position, orientation and uncertainty shapes -------------------------------------------------------------------
