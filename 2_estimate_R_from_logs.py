@@ -2,28 +2,9 @@
 """
 STEP 2/3 - Estimate the measurement covariances R_cam and R_enc
 ===============================================================
-
-Inputs : CSV logs written by 1_record_tuning_data.py
-Output : tuned_R.json  (read automatically by 3_tune_Q_and_check.py)
-         + a block you can paste into PoseKalman.__init__
-
+Usage: 
     python 2_estimate_R_from_logs.py --static logs/static_*.csv --moving logs/moving_*.csv
 
-How each R is obtained
-----------------------
-R_cam  Static logs: scatter of the camera pose around its own mean (pure
-       noise).  No static log? Falls back to the second-difference method on
-       the moving logs (Var[x(k+1) - 2x(k) + x(k-1)] = 6 sigma^2 for white noise).
-
-R_enc  Odometry is dead-reckoned over windows of --lag samples starting from
-       the camera pose and compared with the camera pose at the end of the
-       window.  Speed factor, effective wheel base and sign conventions are
-       fitted first (grid search), then the residual is converted to a
-       per-step variance (random-walk assumption: var_step = var_window / lag).
-       Because your notebook builds pos_enc from the *previous filtered pose*,
-       the previous posterior variance (~ camera variance) is added too.
-
-All values are VARIANCES in m^2 and rad^2 (what np.diag() in the filter wants).
 """
 
 import argparse

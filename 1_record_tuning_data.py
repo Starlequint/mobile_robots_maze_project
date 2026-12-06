@@ -2,20 +2,7 @@
 """
 STEP 1/3 - Record raw sensor data for covariance tuning (standalone)
 ====================================================================
-
-No dependency on map.py or the notebook: the ArUco detection below is a copy of
-detect_board() / cam_find_ends() from main.ipynb.
-
-How the pose is obtained (same as the notebook):
-    * ArUco IDs 0..3 on the board corners  -> homography H (all 4 must be visible)
-    * ArUco ID 4 on the Thymio             -> x, y [m] and heading
-    * (the "pink square" drawn in the notebook is only the overlay of detected markers)
-
-Logs at every camera frame:
-    t, cam_x, cam_y [m], cam_th [rad], vl, vr [Thymio units], gt_x, gt_y, gt_th
-
-Examples
---------
+Usage: 
   STATIC (robot sits still):
       python 1_record_tuning_data.py --out logs/static_A.csv --duration 30 --gt 0.30 0.22 0
   MOVING (built-in excitation pattern; watch the robot!):

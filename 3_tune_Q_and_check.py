@@ -3,40 +3,10 @@
 STEP 3/3 - Tune the process noise Q and check filter consistency
 ================================================================
 
-Replays recorded moving logs through an exact copy of your PoseKalman
-(state [x, y, theta, vx, vy, omega], sequential encoder -> camera updates,
-encoder "measurement" = previous filtered pose + odometry increment) and
-finds the Q that maximises the innovation likelihood:
-
-    NLL = sum over updates of 0.5 * ( log det S + y^T S^-1 y )
-
-R_cam / R_enc are taken from tuned_R.json (step 2) and held fixed,
-because Q and R are not jointly identifiable from innovations alone.
-Add --tune-R-scale to also fit one multiplier per R as a final polish.
-
-IMPORTANT - encoder model
--------------------------
-In your notebook pos_enc = previous *filtered* pose + odometry increment. That
-"measurement" is built from the filter's own state, so it largely repeats the
-prediction and its innovations are NOT independent information (NIS enc comes
-out far below 3, and Q gets pushed to its lower bound if you let it count).
-By default the encoder innovations are therefore left out of the likelihood
-(the encoder update still runs inside the filter). The cleaner fix is to feed
-the encoders as a velocity measurement [vx, vy, omega] on the velocity states,
-or as a control input in predict(); then R_enc becomes a normal sensor noise.
-
+Usage:
     python 3_tune_Q_and_check.py --moving logs/moving_*.csv
     python 3_tune_Q_and_check.py --moving logs/moving_*.csv --tune-R-scale --plot
 
-Diagnostics printed before / after tuning
------------------------------------------
-NIS   mean normalised innovation squared per sensor; should be ~3 (3 dof).
-        above the band -> filter over-confident (R or Q too small)
-        below the band -> filter under-confident (R or Q too large)
-Whiteness  lag-1 autocorrelation of camera innovations; should be ~0.
-Dropout test  camera withheld during the first second of every 3 s; the filter
-        has to coast on encoders + model, and is scored against the withheld
-        camera pose.
 """
 
 import argparse
