@@ -1,0 +1,32 @@
+========================================================================
+STATIC  (1 log(s), 729 frames used, camera valid 100.0 %)
+========================================================================
+  sigma x     =   0.909 mm      variance = 8.262e-07 m^2
+  sigma y     =   0.593 mm      variance = 3.521e-07 m^2
+  sigma theta =   0.052 deg     variance = 8.106e-07 rad^2
+  correlation x-y = +0.08
+  R_cam = np.diag([8.262e-07, 3.521e-07, 8.106e-07])
+  camera error against the hand-measured ground truth (mean of the log - gt):
+    static_A.csv: dx = +237.5 mm, dy = +155.7 mm, dtheta = +179.47 deg
+
+========================================================================
+MOVING  (1 log(s))
+========================================================================
+  one-step residual  nu = camera(k) - [camera(k-1) + encoder step]   (1403 steps, robot moving)
+    forward : mean =  +0.024 mm, sigma =  1.093 mm   (systematic part = scale error)
+    lateral : mean =  -0.016 mm, sigma =  0.944 mm
+    heading : mean =  -0.009 deg, sigma =  0.838 deg   (mean != 0: wheel asymmetry)
+    variance of the residual: forward 1.195e-06 m^2, lateral 8.905e-07 m^2, heading 2.140e-04 rad^2
+    The residual contains the camera noise of two frames, so the encoder step variance is about
+    var(nu) - 2 R_cam (forward, lateral, heading):
+    R_enc (estimate) = np.diag([0.000e+00, 1.862e-07, 2.124e-04])
+    (an entry of 0 means the encoder step error is below what the camera noise can resolve in one step;
+     the drift figure below is then the better measure of the odometry error)
+
+  odometry error without camera (median / 90th percentile):
+    after 0.5 s: position   1.8 /   3.4 mm, heading 0.83 / 2.61 deg   (246 windows)
+    after 1.0 s: position   2.9 /   5.7 mm, heading 1.06 / 3.70 deg   (258 windows)
+    after 2.0 s: position   4.8 /   7.9 mm, heading 2.07 / 4.59 deg   (250 windows)
+    after 3.0 s: position   6.2 /  10.8 mm, heading 2.84 / 5.59 deg   (130 windows)
+
+  frame period: median 31.6 ms (31.6 Hz), 95th percentile 63.9 ms; marker seen in 100.0 % of the frames
