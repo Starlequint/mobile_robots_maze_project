@@ -10,11 +10,7 @@ Usage
 -----
   python plot_tuning_data.py --static logs/static_*.csv --moving logs/moving_*.csv --outdir figures
 
-  --static   logs with the robot at rest      -> camera noise (R_cam)
-  --moving   logs with the robot driving      -> odometry error (R_enc) and drift
-  Either one can be omitted. Wildcards are expanded by the script (works on Windows too).
-
-Figures written to --outdir (PNG, 200 dpi):
+Outputs to --outdir (PNG, 200 dpi):
   fig_static_noise.png       histograms + Gaussian fit, x-y cloud, time series, autocorrelation
   fig_moving_overview.png    camera path vs free-running dead reckoning, wheel speeds, camera dropouts
   fig_odometry_residuals.png one-step camera-vs-encoder residuals in the robot frame, cumulative drift
